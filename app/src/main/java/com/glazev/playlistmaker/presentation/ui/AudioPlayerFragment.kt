@@ -41,7 +41,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
 
     private var isViewModelInitialized = false
     private var boundTrackId: Long? = null
-    private var playButton: ImageView? = null
+    private var playButton: PlaybackButtonView? = null
     private var likeButton: ImageView? = null
     private var playbackTime: TextView? = null
     private var sheetViews: PlaylistSheetViews? = null
@@ -178,15 +178,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
 
         playButton?.apply {
             isEnabled = state.isPlayButtonEnabled
-            setImageResource(
-                getDrawableResId(
-                    if (state.isPlaying) {
-                        R.attr.pauseButtonDrawable
-                    } else {
-                        R.attr.playButtonDrawable
-                    }
-                )
-            )
+            setPlaying(state.isPlaying)
         }
         playbackTime?.text = state.playbackTime
         likeButton?.apply {
@@ -234,12 +226,6 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
             .placeholder(R.drawable.ic_placeholder_album)
             .transform(CenterCrop(), RoundedCorners(dpToPx(ALBUM_COVER_CORNER_RADIUS_DP)))
             .into(rootView.findViewById(R.id.album_cover))
-    }
-
-    private fun getDrawableResId(attrId: Int): Int {
-        val typedValue = TypedValue()
-        requireContext().theme.resolveAttribute(attrId, typedValue, true)
-        return typedValue.resourceId
     }
 
     private fun dpToPx(dp: Float): Int {
