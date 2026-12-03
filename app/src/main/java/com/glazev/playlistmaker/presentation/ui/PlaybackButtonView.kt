@@ -1,17 +1,16 @@
 package com.glazev.playlistmaker.presentation.ui
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
-import androidx.core.graphics.drawable.toBitmap
 import com.glazev.playlistmaker.R
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 class PlaybackButtonView @JvmOverloads constructor(
     context: Context,
@@ -20,10 +19,9 @@ class PlaybackButtonView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val imageBounds = RectF()
-    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var playbackIsActive = false
-    private val playBitmap: Bitmap?
-    private val pauseBitmap: Bitmap?
+    private val playDrawable: Drawable?
+    private val pauseDrawable: Drawable?
 
     init {
         val attributes = context.obtainStyledAttributes(
@@ -31,8 +29,8 @@ class PlaybackButtonView @JvmOverloads constructor(
         )
         try {
             isEnabled = attributes.getBoolean(R.styleable.PlaybackButtonView_android_enabled, isEnabled)
-            playBitmap = attributes.getDrawable(R.styleable.PlaybackButtonView_playIcon)?.toBitmap()
-            pauseBitmap = attributes.getDrawable(R.styleable.PlaybackButtonView_pauseIcon)?.toBitmap()
+            playDrawable = attributes.getDrawable(R.styleable.PlaybackButtonView_playIcon)
+            pauseDrawable = attributes.getDrawable(R.styleable.PlaybackButtonView_pauseIcon)
         } finally {
             attributes.recycle()
         }
@@ -58,12 +56,18 @@ class PlaybackButtonView @JvmOverloads constructor(
         val left = paddingLeft + (contentWidth - size) / 2f
         val top = paddingTop + (contentHeight - size) / 2f
         imageBounds.set(left, top, left + size, top + size)
+        val drawableLeft = imageBounds.left.roundToInt()
+        val drawableTop = imageBounds.top.roundToInt()
+        val drawableRight = imageBounds.right.roundToInt()
+        val drawableBottom = imageBounds.bottom.roundToInt()
+        playDrawable?.setBounds(drawableLeft, drawableTop, drawableRight, drawableBottom)
+        pauseDrawable?.setBounds(drawableLeft, drawableTop, drawableRight, drawableBottom)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val bitmap = if (playbackIsActive) pauseBitmap else playBitmap
-        if (bitmap != null) canvas.drawBitmap(bitmap, null, imageBounds, imagePaint)
+        val drawable = if (playbackIsActive) pauseDrawable else playDrawable
+        drawable?.draw(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
