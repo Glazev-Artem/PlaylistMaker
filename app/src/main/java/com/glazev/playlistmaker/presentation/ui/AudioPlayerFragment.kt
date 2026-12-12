@@ -1,6 +1,14 @@
 package com.glazev.playlistmaker.presentation.ui
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.util.TypedValue
 import android.view.View
 import android.widget.ImageView
@@ -8,9 +16,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.constraintlayout.widget.Group
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.recyclerview.widget.RecyclerView
@@ -18,6 +29,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import com.glazev.playlistmaker.R
+import com.glazev.playlistmaker.data.service.AudioPlaybackService
 import com.glazev.playlistmaker.domain.models.Track
 import com.glazev.playlistmaker.presentation.models.PlayerScreenState
 import com.glazev.playlistmaker.presentation.models.PlaylistSheetEvent
@@ -39,7 +51,22 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
         parametersOf(track)
     }
 
-    private var isViewModelInitialized = false
+    private var isPlaybackServiceBound = false
+    private var hasRequestedNotificationPermission = false
+    private val notificationPermissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val playbackConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            val service = (binder as AudioPlaybackService.PlaybackBinder).getService()
+            viewModel.onPlaybackServiceConnected(service)
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            viewModel.onPlaybackServiceDisconnected()
+        }
+    }
+
     private var boundTrackId: Long? = null
     private var playButton: PlaybackButtonView? = null
     private var likeButton: ImageView? = null
@@ -54,7 +81,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
         super.onViewCreated(view, savedInstanceState)
 
         val playerViewModel = viewModel
-        isViewModelInitialized = true
+        bindPlaybackService()
         playButton = view.findViewById(R.id.play_button)
         likeButton = view.findViewById(R.id.like_button)
         playbackTime = view.findViewById(R.id.playback_time)
@@ -70,6 +97,7 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
 
         playButton?.setOnClickListener {
             playerViewModel.onPlaybackControlClicked()
+            requestNotificationPermissionIfNeeded()
         }
 
         likeButton?.setOnClickListener {
@@ -148,14 +176,55 @@ class AudioPlayerFragment : Fragment(R.layout.fragment_audio_player) {
         Toast.makeText(context, getString(message, playlistName), Toast.LENGTH_SHORT).show()
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (isViewModelInitialized) {
-            viewModel.onScreenPaused()
+    private fun bindPlaybackService() {
+        val context = requireContext()
+        val intent = Intent(context, AudioPlaybackService::class.java).apply {
+            putExtra(AudioPlaybackService.EXTRA_PREVIEW_URL, track.previewUrl)
+            putExtra(AudioPlaybackService.EXTRA_ARTIST_NAME, track.artistName)
+            putExtra(AudioPlaybackService.EXTRA_TRACK_NAME, track.trackName)
+        }
+        isPlaybackServiceBound =
+            context.bindService(intent, playbackConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    private fun canShowPlaybackNotification(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                requireContext(), Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasRequestedNotificationPermission && !canShowPlaybackNotification()
+        ) {
+            hasRequestedNotificationPermission = true
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onScreenStarted()
+    }
+
+    override fun onStop() {
+        val host = requireActivity()
+        // Stopping this fragment alone can also mean navigation inside the app.
+        if (!host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            !host.isFinishing && !host.isChangingConfigurations
+        ) {
+            viewModel.onAppBackgrounded(canShowPlaybackNotification())
+        }
+        super.onStop()
+    }
+
     override fun onDestroyView() {
+        if (isPlaybackServiceBound) {
+            isPlaybackServiceBound = false
+            viewModel.onPlaybackServiceDisconnected()
+            requireContext().unbindService(playbackConnection)
+        }
         sheetCallback?.let { sheetBehavior?.removeBottomSheetCallback(it) }
         sheetViews?.list?.adapter = null
         sheetViews = null

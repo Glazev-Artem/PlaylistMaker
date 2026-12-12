@@ -4,8 +4,10 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glazev.playlistmaker.domain.api.AudioPlayback
 import com.glazev.playlistmaker.domain.api.FavoriteTracksInteractor
-import com.glazev.playlistmaker.domain.api.PlayerInteractor
+import com.glazev.playlistmaker.domain.api.PlaybackState
+import com.glazev.playlistmaker.domain.api.PlaybackState.Status
 import com.glazev.playlistmaker.domain.api.PlaylistsInteractor
 import com.glazev.playlistmaker.domain.models.Playlist
 import com.glazev.playlistmaker.domain.models.Track
@@ -15,19 +17,17 @@ import com.glazev.playlistmaker.presentation.models.PlaylistSheetState
 import com.glazev.playlistmaker.presentation.models.PlayerScreenState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 class AudioPlayerViewModel(
-    private val playerInteractor: PlayerInteractor,
     private val favoriteTracksInteractor: FavoriteTracksInteractor,
     private val playlistsInteractor: PlaylistsInteractor,
     track: Track
 ) : ViewModel() {
 
-    private var timerJob: Job? = null
-    private var playerState = PlayerState.DEFAULT
+    private var audioPlayback: AudioPlayback? = null
+    private var playbackStateJob: Job? = null
     private var isFavoriteUpdating = false
     private var playlistsJob: Job? = null
 
@@ -41,7 +41,6 @@ class AudioPlayerViewModel(
     val playlistSheetEvents: LiveData<Event<PlaylistSheetEvent>> = _playlistSheetEvents
 
     init {
-        preparePlayer(track.previewUrl)
         viewModelScope.launch {
             favoriteTracksInteractor.getFavoriteTracks().collect { tracks ->
                 val state = _screenState.value ?: return@collect
@@ -126,81 +125,51 @@ class AudioPlayerViewModel(
         }
     }
 
+    fun onPlaybackServiceConnected(playback: AudioPlayback) {
+        playbackStateJob?.cancel()
+        audioPlayback = playback
+        playbackStateJob = viewModelScope.launch {
+            playback.getPlaybackState().collect(::updatePlaybackState)
+        }
+    }
+
+    fun onPlaybackServiceDisconnected() {
+        playbackStateJob?.cancel()
+        playbackStateJob = null
+        audioPlayback = null
+        updatePlaybackState(PlaybackState())
+    }
+
     fun onPlaybackControlClicked() {
-        when (playerState) {
-            PlayerState.PLAYING -> pausePlayer()
-            PlayerState.PREPARED, PlayerState.PAUSED -> startPlayer()
-            PlayerState.DEFAULT -> Unit
+        val playback = audioPlayback ?: return
+        when (playback.getPlaybackState().value.status) {
+            Status.PLAYING -> playback.pausePlayback()
+            Status.READY, Status.PAUSED -> playback.startPlayback()
+            Status.UNAVAILABLE -> Unit
         }
     }
 
-    fun onScreenPaused() {
-        pausePlayer()
+    fun onScreenStarted() {
+        audioPlayback?.hideForegroundNotification()
     }
 
-    private fun preparePlayer(previewUrl: String?) {
-        if (previewUrl == null) return
-
-        playerInteractor.preparePlayer(
-            previewUrl,
-            onPrepared = {
-                playerState = PlayerState.PREPARED
-                updateScreenState(isPlayButtonEnabled = true, isPlaying = false)
-            },
-            onCompletion = {
-                playerState = PlayerState.PREPARED
-                timerJob?.cancel()
-                updateScreenState(
-                    isPlayButtonEnabled = true,
-                    isPlaying = false,
-                    playbackTime = PlayerScreenState.INITIAL_PLAYBACK_TIME
-                )
-            }
-        )
-    }
-
-    private fun startPlayer() {
-        playerInteractor.startPlayer()
-        playerState = PlayerState.PLAYING
-        updateScreenState(
-            isPlaying = true,
-            playbackTime = formatTime(playerInteractor.getCurrentPosition())
-        )
-        startTimer()
-    }
-
-    private fun startTimer() {
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (playerState == PlayerState.PLAYING) {
-                delay(REFRESH_PLAYBACK_TIME_DELAY_MS)
-                updateScreenState(
-                    playbackTime = formatTime(playerInteractor.getCurrentPosition())
-                )
-            }
+    fun onAppBackgrounded(canShowNotification: Boolean) {
+        val playback = audioPlayback ?: return
+        if (canShowNotification && playback.getPlaybackState().value.status == Status.PLAYING) {
+            playback.showForegroundNotification()
         }
     }
 
-    private fun pausePlayer() {
-        if (playerState != PlayerState.PLAYING) return
-
-        playerInteractor.pausePlayer()
-        playerState = PlayerState.PAUSED
-        timerJob?.cancel()
-        updateScreenState(isPlaying = false)
-    }
-
-    private fun updateScreenState(
-        isPlayButtonEnabled: Boolean = _screenState.value?.isPlayButtonEnabled ?: false,
-        isPlaying: Boolean = _screenState.value?.isPlaying ?: false,
-        playbackTime: String = _screenState.value?.playbackTime
-            ?: PlayerScreenState.INITIAL_PLAYBACK_TIME
-    ) {
+    private fun updatePlaybackState(state: PlaybackState) {
         val currentState = _screenState.value ?: return
         _screenState.value = currentState.copy(
-            isPlayButtonEnabled = isPlayButtonEnabled,
-            isPlaying = isPlaying,
-            playbackTime = playbackTime
+            isPlayButtonEnabled = state.status != Status.UNAVAILABLE,
+            isPlaying = state.status == Status.PLAYING,
+            playbackTime = if (state.positionMillis == 0) {
+                PlayerScreenState.INITIAL_PLAYBACK_TIME
+            } else {
+                formatTime(state.positionMillis)
+            }
         )
     }
 
@@ -212,21 +181,5 @@ class AudioPlayerViewModel(
             totalSeconds / 60,
             totalSeconds % 60
         )
-    }
-
-    override fun onCleared() {
-        timerJob?.cancel()
-        playerInteractor.releasePlayer()
-    }
-
-    private enum class PlayerState {
-        DEFAULT,
-        PREPARED,
-        PLAYING,
-        PAUSED
-    }
-
-    companion object {
-        private const val REFRESH_PLAYBACK_TIME_DELAY_MS = 300L
     }
 }

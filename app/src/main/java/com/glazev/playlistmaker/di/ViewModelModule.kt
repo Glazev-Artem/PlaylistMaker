@@ -35,6 +35,6 @@ val viewModelModule = module {
     }
 
     viewModel { (track: Track) ->
-        AudioPlayerViewModel(get(), get(), get(), track)
+        AudioPlayerViewModel(get(), get(), track)
     }
 }
