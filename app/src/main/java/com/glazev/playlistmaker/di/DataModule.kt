@@ -2,7 +2,6 @@ package com.glazev.playlistmaker.di
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.media.MediaPlayer
 import androidx.room.Room
 import com.glazev.playlistmaker.App
 import com.glazev.playlistmaker.R
@@ -51,8 +50,6 @@ val dataModule = module {
     single<NetworkClient> {
         RetrofitNetworkClient(get())
     }
-
-    factory { MediaPlayer() }
 
     single<ExternalNavigator> {
         ExternalNavigatorImpl(androidContext())

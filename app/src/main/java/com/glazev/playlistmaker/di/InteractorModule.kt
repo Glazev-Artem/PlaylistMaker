@@ -1,14 +1,12 @@
 package com.glazev.playlistmaker.di
 
 import com.glazev.playlistmaker.domain.api.FavoriteTracksInteractor
-import com.glazev.playlistmaker.domain.api.PlayerInteractor
 import com.glazev.playlistmaker.domain.api.PlaylistsInteractor
 import com.glazev.playlistmaker.domain.api.SearchHistoryInteractor
 import com.glazev.playlistmaker.domain.api.SettingsInteractor
 import com.glazev.playlistmaker.domain.api.SharingInteractor
 import com.glazev.playlistmaker.domain.api.TracksInteractor
 import com.glazev.playlistmaker.domain.impl.FavoriteTracksInteractorImpl
-import com.glazev.playlistmaker.domain.impl.PlayerInteractorImpl
 import com.glazev.playlistmaker.domain.impl.PlaylistsInteractorImpl
 import com.glazev.playlistmaker.domain.impl.SearchHistoryInteractorImpl
 import com.glazev.playlistmaker.domain.impl.SettingsInteractorImpl
@@ -46,9 +44,5 @@ val interactorModule = module {
             termsLink = get(named(TERMS_LINK_QUALIFIER)),
             supportEmailData = get()
         )
-    }
-
-    factory<PlayerInteractor> {
-        PlayerInteractorImpl(get())
     }
 }
